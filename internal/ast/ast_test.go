@@ -126,3 +126,29 @@ func TestBuildNoTree(t *testing.T) {
 		t.Fatal("expected error for nil result")
 	}
 }
+
+func TestBuildFuncIsDefinition(t *testing.T) {
+	def := buildSrc(t, "int add(int a, int b) { return a + b; }\n")
+	if fd, ok := def.Decls[0].(FuncDecl); !ok || !fd.IsDefinition {
+		t.Errorf("definition: want IsDefinition=true, got %#v", def.Decls[0])
+	}
+	proto := buildSrc(t, "int add(int a, int b);\n")
+	vd, ok := proto.Decls[0].(VarDecl)
+	if !ok {
+		t.Fatalf("prototype: want VarDecl (simple declaration), got %T", proto.Decls[0])
+	}
+	if vd.HasInitializer {
+		t.Errorf("prototype: want HasInitializer=false")
+	}
+}
+
+func TestBuildVarHasInitializer(t *testing.T) {
+	withInit := buildSrc(t, "int counter = 42;\n")
+	if vd, ok := withInit.Decls[0].(VarDecl); !ok || !vd.HasInitializer {
+		t.Errorf("with init: want HasInitializer=true, got %#v", withInit.Decls[0])
+	}
+	noInit := buildSrc(t, "int counter;\n")
+	if vd, ok := noInit.Decls[0].(VarDecl); !ok || vd.HasInitializer {
+		t.Errorf("no init: want HasInitializer=false, got %#v", noInit.Decls[0])
+	}
+}

@@ -17,13 +17,12 @@
 package backend
 
 import (
-	"errors"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 
+	"github.com/starofrainnight/suckc/internal/ast"
 	"github.com/starofrainnight/suckc/internal/frontend"
-	"github.com/starofrainnight/suckc/internal/parser"
 )
 
 // GenerateHeader emits the public interface of a parsed SuckC translation
@@ -46,48 +45,11 @@ import (
 // readable, compilable header, without tryng to preserve the original
 // whitespace of a slice of the file.
 func GenerateHeader(res *frontend.ParseResult, subs map[int]string, guardStem string) (string, error) {
-	if res == nil || res.Tree == nil {
-		return "", errors.New("backend: no parse tree")
+	tu, err := ast.Build(res)
+	if err != nil {
+		return "", err
 	}
-
-	repl := make(map[int]string, len(subs)+2*len(res.Regions)+len(res.LinkageSpecToks))
-	for idx, text := range subs {
-		repl[idx] = text
-	}
-	for _, idx := range res.ToErase() {
-		repl[idx] = ""
-	}
-
-	h := &headerEmitter{tokens: res.Tokens, subs: repl}
-
-	guard := sanitizeGuard(guardStem)
-	var sb strings.Builder
-	if guard != "" {
-		sb.WriteString("#ifndef ")
-		sb.WriteString(guard)
-		sb.WriteString("\n#define ")
-		sb.WriteString(guard)
-		sb.WriteString("\n\n")
-	}
-
-	if seq := res.Tree.DeclarationSeq(); seq != nil {
-		for _, decl := range seq.(*parser.DeclarationSeqContext).AllDeclaration() {
-			line := h.declaration(decl.(*parser.DeclarationContext))
-			if line == "" {
-				continue
-			}
-			sb.WriteString(line)
-			sb.WriteString("\n")
-		}
-	}
-
-	if guard != "" {
-		sb.WriteString("\n#endif /* ")
-		sb.WriteString(guard)
-		sb.WriteString(" */\n")
-	}
-
-	return sb.String(), nil
+	return GenerateHeaderFromAST(res, tu, subs, guardStem)
 }
 
 // headerEmitter renders a token range of the shared token stream, applying the
@@ -120,87 +82,6 @@ func (h *headerEmitter) span(start, stop int) string {
 		parts = append(parts, text)
 	}
 	return strings.Join(parts, " ")
-}
-
-// declaration renders one top-level declaration as a header line (without the
-// trailing newline). It returns "" when the declaration contributes nothing to
-// the interface.
-func (h *headerEmitter) declaration(ctx *parser.DeclarationContext) string {
-	switch {
-	case ctx.FunctionDefinition() != nil:
-		fd := ctx.FunctionDefinition().(*parser.FunctionDefinitionContext)
-		// Everything before the body, then a terminating semicolon.
-		body := fd.FunctionBody()
-		if body == nil {
-			return ""
-		}
-		head := h.span(ctx.GetStart().GetTokenIndex(), body.GetStart().GetTokenIndex()-1)
-		if head == "" {
-			return ""
-		}
-		return head + " ;"
-	case ctx.BlockDeclaration() != nil:
-		return h.blockDeclaration(ctx.BlockDeclaration().(*parser.BlockDeclarationContext))
-	case ctx.LinkageSpecification() != nil:
-		// `extern "C" { ... }`: re-emit the members; the wrapper itself is
-		// erased by ToErase, so its declarations stand on their own.
-		ls := ctx.LinkageSpecification().(*parser.LinkageSpecificationContext)
-		var lines []string
-		if seq := ls.DeclarationSeq(); seq != nil {
-			for _, d := range seq.(*parser.DeclarationSeqContext).AllDeclaration() {
-				if l := h.declaration(d.(*parser.DeclarationContext)); l != "" {
-					lines = append(lines, l)
-				}
-			}
-		} else if d := ls.Declaration(); d != nil {
-			if l := h.declaration(d.(*parser.DeclarationContext)); l != "" {
-				lines = append(lines, l)
-			}
-		}
-		return strings.Join(lines, "\n")
-	case ctx.CImportRegion() != nil:
-		// Imported vendor code; the consumer includes the vendor header.
-		return ""
-	case ctx.EmptyDeclaration_() != nil:
-		return ""
-	}
-	return ""
-}
-
-// blockDeclaration renders a declaration that is not a function definition:
-// typedef, using/alias, static_assert, asm, or a simple declaration (which
-// loses any initializer and becomes an `extern` declaration, since a header
-// declares storage, it does not define it).
-func (h *headerEmitter) blockDeclaration(ctx *parser.BlockDeclarationContext) string {
-	if sd := ctx.SimpleDeclaration(); sd != nil {
-		simple := sd.(*parser.SimpleDeclarationContext)
-		// With an initializer, emit the declaration without it and without a
-		// defining storage class: `int c[]{0,1};` -> `extern int c [ ] ;`.
-		// That is a valid declaration for an array of unknown bound and a
-		// global variable alike; a bare `int a;` in a header would be a
-		// tentative definition every including unit defines.
-		if init := simple.InitDeclarator(); init != nil {
-			id := init.(*parser.InitDeclaratorContext)
-			if id.Initializer() != nil {
-				nameEnd := id.Initializer().GetStart().GetTokenIndex() - 1
-				head := h.span(ctx.GetStart().GetTokenIndex(), nameEnd)
-				if head == "" {
-					return ""
-				}
-				if !strings.HasPrefix(head, "extern ") && !strings.HasPrefix(head, "static ") {
-					head = "extern " + head
-				}
-				return head + " ;"
-			}
-		}
-		end := ctx.GetStop().GetTokenIndex()
-		if semi := simple.Semi(); semi != nil {
-			end = semi.GetSymbol().GetTokenIndex()
-		}
-		return h.span(ctx.GetStart().GetTokenIndex(), end)
-	}
-	// typedef, using, alias, static_assert, asm: keep verbatim.
-	return h.span(ctx.GetStart().GetTokenIndex(), ctx.GetStop().GetTokenIndex())
 }
 
 // sanitizeGuard turns a file stem into a valid C macro identifier:

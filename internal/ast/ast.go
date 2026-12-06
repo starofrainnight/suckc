@@ -61,8 +61,11 @@ const (
 	KindTypedef
 	// KindRegion is a C-scope region: imported vendor code, opaque here.
 	KindRegion
-	// KindRaw is anything else kept verbatim (linkage members, asm,
-	// static_assert, empty declarations).
+	// KindLinkage is an `extern "C" { ... }` spec: its body is kept as
+	// member declarations.
+	KindLinkage
+	// KindRaw is anything else kept verbatim (asm, static_assert, empty
+	// declarations).
 	KindRaw
 )
 
@@ -76,6 +79,8 @@ func (k DeclKind) String() string {
 		return "typedef"
 	case KindRegion:
 		return "region"
+	case KindLinkage:
+		return "linkage"
 	case KindRaw:
 		return "raw"
 	}
@@ -90,21 +95,30 @@ type span struct {
 
 func (s span) Span() (int, int) { return s.StartTok, s.StopTok }
 
-// FuncDecl is a function declaration or definition. Definition vs prototype
-// is not separated here: both are a signature; whether a body follows is a
-// property a later pass reads from the tree if it needs it.
+// FuncDecl is a function declaration or definition. IsDefinition reports
+// whether a body follows the signature (definition) or not (prototype).
+// BodyStart is the token index of the body's opening `{` for a definition,
+// or -1 for a prototype; a header can render the signature as span
+// [StartTok, BodyStart-1].
 type FuncDecl struct {
 	span
-	Name string
+	Name         string
+	IsDefinition bool
+	BodyStart    int
 }
 
 func (FuncDecl) decl() {}
 
 // VarDecl is a variable declaration. Name is the declarator name when one
 // could be extracted; empty otherwise (e.g. an abstract declarator).
+// HasInitializer reports whether the declarator carries an initializer;
+// InitStart is the token index of the `=` (or braced init) for an initialized
+// declarator, or -1 otherwise.
 type VarDecl struct {
 	span
-	Name string
+	Name           string
+	HasInitializer bool
+	InitStart      int
 }
 
 func (VarDecl) decl() {}
@@ -125,6 +139,16 @@ type RegionDecl struct {
 }
 
 func (RegionDecl) decl() {}
+
+// LinkageDecl is an `extern "C" { ... }` specification. The span covers the
+// whole construct; Members are its body declarations (the wrapper itself is
+// erased when emitting C).
+type LinkageDecl struct {
+	span
+	Members []Decl
+}
+
+func (LinkageDecl) decl() {}
 
 // RawDecl is a declaration kept verbatim, with no finer classification.
 type RawDecl struct {

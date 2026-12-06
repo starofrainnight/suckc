@@ -51,17 +51,37 @@ func buildDecl(ctx *parser.DeclarationContext) Decl {
 
 	switch {
 	case ctx.FunctionDefinition() != nil:
-		return FuncDecl{span: sp, Name: declaratorName(ctx.FunctionDefinition())}
+		fd := ctx.FunctionDefinition().(*parser.FunctionDefinitionContext)
+		return FuncDecl{
+			span:         sp,
+			Name:         declaratorName(fd),
+			IsDefinition: fd.FunctionBody() != nil,
+			BodyStart:    bodyStart(fd),
+		}
 	case ctx.BlockDeclaration() != nil:
 		return buildBlockDecl(ctx.BlockDeclaration().(*parser.BlockDeclarationContext), sp)
 	case ctx.CImportRegion() != nil:
 		return RegionDecl{span: sp}
 	case ctx.LinkageSpecification() != nil:
-		return RawDecl{span: sp, Kind: "linkage"}
+		return buildLinkage(ctx.LinkageSpecification().(*parser.LinkageSpecificationContext), sp)
 	case ctx.EmptyDeclaration_() != nil:
 		return RawDecl{span: sp, Kind: "empty"}
 	}
 	return RawDecl{span: sp, Kind: "unknown"}
+}
+
+// buildLinkage builds a LinkageDecl, classifying the members of the
+// `extern "C" { ... }` body (or the single declaration after `extern "C"`).
+func buildLinkage(ctx *parser.LinkageSpecificationContext, sp span) Decl {
+	ld := LinkageDecl{span: sp}
+	if seq := ctx.DeclarationSeq(); seq != nil {
+		for _, d := range seq.(*parser.DeclarationSeqContext).AllDeclaration() {
+			ld.Members = append(ld.Members, buildDecl(d.(*parser.DeclarationContext)))
+		}
+	} else if d := ctx.Declaration(); d != nil {
+		ld.Members = append(ld.Members, buildDecl(d.(*parser.DeclarationContext)))
+	}
+	return ld
 }
 
 // buildBlockDecl classifies a blockDeclaration: typedef/using/alias as a
@@ -80,7 +100,13 @@ func buildBlockDecl(ctx *parser.BlockDeclarationContext, sp span) Decl {
 		if sd.InitDeclarator() == nil {
 			return RawDecl{span: sp, Kind: "empty"}
 		}
-		return VarDecl{span: sp, Name: simpleDeclName(sd)}
+		id := sd.InitDeclarator().(*parser.InitDeclaratorContext)
+		return VarDecl{
+			span:           sp,
+			Name:           simpleDeclName(sd),
+			HasInitializer: id.Initializer() != nil,
+			InitStart:      initStart(id),
+		}
 	case ctx.AsmDefinition() != nil:
 		return RawDecl{span: sp, Kind: "asm"}
 	case ctx.StaticAssertDeclaration() != nil:
@@ -93,6 +119,26 @@ func buildBlockDecl(ctx *parser.BlockDeclarationContext, sp span) Decl {
 // declarator, or "" if it cannot be extracted.
 func declaratorName(fd parser.IFunctionDefinitionContext) string {
 	return firstDeclaratorName(fd)
+}
+
+// bodyStart returns the token index of a function definition's body opening
+// brace, or -1 for a prototype (no body).
+func bodyStart(fd *parser.FunctionDefinitionContext) int {
+	body := fd.FunctionBody()
+	if body == nil {
+		return -1
+	}
+	return body.GetStart().GetTokenIndex()
+}
+
+// initStart returns the token index at which an init-declarator's initializer
+// begins, or -1 when there is no initializer.
+func initStart(id *parser.InitDeclaratorContext) int {
+	init := id.Initializer()
+	if init == nil {
+		return -1
+	}
+	return init.GetStart().GetTokenIndex()
 }
 
 // typedefName returns the name introduced by a typedef declaration.
