@@ -1,9 +1,7 @@
 # SuckC
 
 SuckC is a C-based language with C++-style modern syntax, and a transpiler that
-translates `*.suckc` sources into plain C. The target output is a `.c` and a
-`.h` pair; `.h` emission is still being built, so today's compiler emits only
-`.c`.
+translates `*.suckc` sources into plain C — one `.c` and one `.h` per source.
 
 It aims to be a universal, cross-compiler, cross-chip C-like language for
 embedded and microcontroller development — one codebase that runs across
@@ -15,8 +13,6 @@ source-compatible: a SuckC module can wrap, call into, and be called by
 third-party C and C++ libraries in the same build, with mixed compilation
 resolved by the ordinary C compiler. You do not rewrite the vendor code; you
 include it as you already do (see "How It Works" and `docs/syntax.md` §7).
-`.h` emission is still being built — the current compiler emits only `.c`
-(see "Current Status").
 
 ## What is SuckC?
 
@@ -111,10 +107,11 @@ consumed by other code exactly like a hand-written C library.
 - **Implementation**: originally written in C++ (ANTLR4 + C++20); the C++
   codebase has been removed and the Go rewrite is underway. The CLI scaffold
   (cobra) is complete; the frontend reads `*.suckc` sources and builds the
-  ANTLR4 parse tree; code generation currently emits the `.c` output next to
-  each source (Phase 1 identity emission — output still contains C++
-  constructs). **`.h` emission is not yet implemented**: the header is the
-  planned second output of the same pipeline (see `docs/architecture.md` §8).
+  ANTLR4 parse tree; code generation emits a `.c` and a `.h` next to each
+  source (Phase 1 identity emission for the `.c` — output may still contain
+  C++ constructs). The `.h` carries the file-scope interface (typedefs, struct
+  and union definitions, function prototypes, extern variable declarations),
+  extracted from the same parse tree (see `docs/architecture.md` §5.4).
 - **Frontend**: ANTLR4 grammar — `internal/parser/SuckCLexer.g4`,
   `internal/parser/SuckCParser.g4` (an independent C89 + used-C99 grammar), with
   the Go parser generated into the same package and committed, so the module

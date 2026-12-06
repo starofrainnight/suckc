@@ -75,12 +75,22 @@ func newRootCmd() *cobra.Command {
 				return fmt.Errorf("generate %s: %w", file, err)
 			}
 
-			out := strings.TrimSuffix(file, filepath.Ext(file)) + ".c"
-			if err := os.WriteFile(out, []byte(src), 0o644); err != nil {
-				return fmt.Errorf("write %s: %w", out, err)
+			stem := strings.TrimSuffix(file, filepath.Ext(file))
+			outC := stem + ".c"
+			if err := os.WriteFile(outC, []byte(src), 0o644); err != nil {
+				return fmt.Errorf("write %s: %w", outC, err)
 			}
 
-			fmt.Printf("suckc: %s: generated %s\n", file, out)
+			hdr, err := backend.GenerateHeader(result, subs, filepath.Base(stem))
+			if err != nil {
+				return fmt.Errorf("generate header %s: %w", file, err)
+			}
+			outH := stem + ".h"
+			if err := os.WriteFile(outH, []byte(hdr), 0o644); err != nil {
+				return fmt.Errorf("write %s: %w", outH, err)
+			}
+
+			fmt.Printf("suckc: %s: generated %s and %s\n", file, outC, outH)
 			return nil
 		},
 	}

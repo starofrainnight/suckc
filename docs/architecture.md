@@ -32,16 +32,18 @@ passed through, so preprocessed vendor headers drop in unchanged.
             (internal/parser)
 ```
 
-Today the pipeline emits only the `.c` (see §8, limitation 1); the `.h` is the
-planned second output of the same stage, carrying the declarations the `.c`
-defines so other translation units — SuckC or not — can include it.
+The pipeline emits both outputs from the same parse tree: the `.c` (identity
+emission plus substitutions) and the `.h` (the file-scope interface), so other
+translation units — SuckC or not — can include the header and link against the
+object built from the `.c`. See §5.4 for the header extractor.
 
 The roadmap is staged (README.md, "Roadmap"):
 
 - **Phase 1 (current)** — full C/C++ grammar; output is *verbatim token
   round-trip* with only `auto` expansion, region-marker erasure, and
   `extern "C"` erasure. The emitted `.c` may still contain C++ constructs.
-  `.h` emission is still pending (see §8).
+  `.h` emission is implemented but shallow (typedefs, struct/union
+  definitions, function prototypes, extern variables — §5.4).
 - **Phase 2** — trim the grammar to the target feature set; emit pure,
   portable C, and emit the matching `.h`, so a SuckC module is a drop-in
   mixed-compilation unit beside vendor code.
@@ -153,11 +155,13 @@ Plus cobra built-ins `--help` and `--version` (version string `0.1.0`,
 main.go:21). Errors are returned from `RunE`; cobra prints them plus
 usage to stderr and the process exits 1.
 
-**Header (`.h`) emission is not implemented.** The compiler generates the
-`.c` and the `.h` from the same pipeline stage, but only the `.c` writer is
-wired up today (`cmd/suckc/main.go`); the `.h` is the planned second output
-of `backend` (see §8, limitation 1 and the overview diagram in §1). Treat
-`.h` as planned, not present — the compatibility goal in §1 depends on it.
+**Header (`.h`) emission is implemented** by `backend.GenerateHeader`
+(internal/backend/header.go, §5.4). The CLI writes both a sibling `.c` and a
+sibling `.h` (main.go: RunE). The header is a Phase-1 extraction: an include
+guard plus the file-scope interface — typedefs, struct/union definitions,
+function prototypes (a definition's signature with the body dropped), and
+`extern` variable declarations (initializers are stripped). C-scope regions
+are skipped, since they import vendor code the consumer already has.
 
 ## 5. Components
 
@@ -471,6 +475,34 @@ round-trip property directly: `TestGenerateRoundTrip` asserts generated
 output **equals input** for a source with no substitutions
 (generate_test.go:9).
 
+**`GenerateHeader` — the `.h` output (header.go).** A second exported
+function shares the same parse tree and the same substitution map:
+
+```go
+func GenerateHeader(res *frontend.ParseResult, subs map[int]string, guardStem string) (string, error)
+```
+
+It walks the top-level `declarationSeq` and emits, between an include guard
+(`#ifndef GUARD / #define GUARD ... #endif`, guard derived from `guardStem`),
+a token-span rendering of each declaration — tokens joined by single spaces,
+not the source whitespace (a header need not preserve layout):
+
+- **function definition** → its signature with the body replaced by `;`.
+- **simple declaration with an initializer** → `extern`-prefixed declaration
+  without the initializer. `int c[]{0,1};` becomes `extern int c [ ] ;`
+  (valid for an unknown-bound array; a bare `int a;` in a header would be a
+  tentative definition each including unit defines). A declaration already
+  spell `extern` or `static` is left as-is.
+- **typedef / using / alias / static_assert / asm** → kept verbatim.
+- **linkage-specification** (`extern "C" { ... }`) → its members re-emitted
+  (the wrapper tokens are erased by `ToErase`).
+- **C-scope region, empty declaration** → skipped (vendor code comes from the
+  vendor header).
+
+The initializer-stripping and `extern` insertion are load-bearing: without
+them the header is not a set of declarations but a set of definitions, and a
+multi-unit build either fails to link or violates the one-definition rule.
+
 ## 6. Diagnostics model
 
 Two error types with different formats, because `Error`'s wording is
@@ -517,11 +549,12 @@ Fixtures are deliberately *real* toolchain output: `internal/frontend/testdata/r
 Surfaced per project Rule 12 (fail loud); these are properties of
 Phase 1, not surprises to be discovered later:
 
-1. **No `.h` emission.** The CLI writes exactly one sibling `.c`
-   (main.go:62-63); the `.h` is the planned second output of the same
-   backend stage and is required for the §1 mixed-compilation goal. Until
-   it lands, README's "`.c` / `.h`" describes the target, not the current
-   state.
+1. **`.h` extraction is shallow.** `GenerateHeader` (§5.4) emits the
+   file-scope interface and is enough for the §1 mixed-compilation goal,
+   but it does not yet resolve which declarations are truly public, does
+   not emit the `#include`s a declaration depends on, and (Phase 1) copies
+   C++-only type spellings verbatim. A production header waits on the AST
+   and the purity pass of Phase 2.
 2. **No AST.** All stages share the ANTLR parse tree; there is no
    normalized representation to transform against. Phase 2 (trimming to
    the target language) will need one or a bigger emitter.
