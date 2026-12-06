@@ -83,6 +83,8 @@ internal/
   frontend/          Parse-tree access layer: ParseResult, cdecl extraction,
                      C-scope regions and line markers
   sema/              Semantic analysis: auto deduction + three validators
+  ast/               Declaration-granularity AST: classifies top-level
+                     declarations, keeps token spans (Phase 2 foundation)
   backend/           Code generation: token substitution emitter
 ```
 
@@ -98,6 +100,8 @@ Dependencies flow strictly downward; there are no cycles:
 cmd/suckc ──► frontend ──► parser
      │            │
      ├──► sema ───┤        (sema reads *frontend.ParseResult; never calls frontend)
+     ├──► ast ────┤        (ast reads *frontend.ParseResult; Phase 2, not yet
+     │            │         wired into the .c/.h pipeline)
      └──► backend ┘        (backend reads *frontend.ParseResult + a map; never
                            imports sema — the contract is map[int]string)
 ```
@@ -469,8 +473,10 @@ overridden method, `VisitTerminal` (generate.go:84):
    markers survive), else the token's verbatim text.
 4. Flush trailing hidden tokens, return the buffer.
 
-There is no AST, no pretty-printer, and no formatting stage; the output
-is verbatim token text with substitutions applied. Tests pin this
+The backend has no AST of its own, no pretty-printer, and no formatting
+stage; it works on the `map[int]string` contract and emits verbatim token
+text with substitutions applied (the declaration AST in §5.5 is a separate,
+not-yet-wired Phase 2 package). Tests pin this
 round-trip property directly: `TestGenerateRoundTrip` asserts generated
 output **equals input** for a source with no substitutions
 (generate_test.go:9).
@@ -502,6 +508,27 @@ not the source whitespace (a header need not preserve layout):
 The initializer-stripping and `extern` insertion are load-bearing: without
 them the header is not a set of declarations but a set of definitions, and a
 multi-unit build either fails to link or violates the one-definition rule.
+
+### 5.5 `internal/ast` — declaration-granularity AST (Phase 2)
+
+`Build(res)` turns a `*frontend.ParseResult` into a `TranslationUnit`, the
+list of top-level declarations classified by kind: `FuncDecl`, `VarDecl`,
+`TypedefDecl`, `RegionDecl` (C-scope region, opaque), and `RawDecl` (linkage
+spec, asm, static_assert, empty). Each `Decl` carries the inclusive token
+span `[StartTok, StopTok]` into `ParseResult.Tokens`.
+
+Granularity is the declaration, not the expression. A transform re-emits the
+original tokens of a span (`Render`) and replaces only the part it changes,
+so nothing outside the touched declaration is lost. This is the foundation
+for Phase 2 (pure-C rewriting and grammar trimming): later passes work
+against a stable declaration shape instead of re-inspecting grammar contexts
+by hand.
+
+The package is **not yet wired into the `.c`/`.h` pipeline**; `cmd/suckc`
+still drives `sema` + `backend` directly. Its acceptance test
+(`internal/ast/endstate_test.go`) ties the AST to the project's end state: a C
+module is parsed, built, re-rendered from spans, and the re-rendered source
+must compile with `gcc -std=c89`.
 
 ## 6. Diagnostics model
 
@@ -541,6 +568,7 @@ Each package pins the behavior its layer owns:
 | `internal/frontend` | valid/invalid parses, first-error reporting, `class` lexes as a plain identifier, function definitions require a parameter list; signature/typedef extraction table (variadic, unprototyped, func-ptr, K&R); region bounds/nesting rejection; real `gcc -E` fixtures for line markers |
 | `internal/sema` | deduction table across declarator forms and scopes, target-width effects, constant-gate accept/reject, arity and argument-shape matrices, canonicalization equivalences, scope shadowing |
 | `internal/backend` | byte round-trip, comment/whitespace preservation, substitution application, region-marker and `extern "C"` erasure, line-marker survival |
+| `internal/ast` | declaration kind classification (func/var/typedef/alias/region/empty), name extraction, span monotonicity, span re-render round-trip, `gcc -std=c89` acceptance on a re-rendered module |
 
 Fixtures are deliberately *real* toolchain output: `internal/frontend/testdata/region_line_markers.c` is genuine `gcc -E -x c` output (with regeneration commands documented in region_test.go), and `testdata/lex_err_region.c` pins that a lexer error inside a region is reported as `bad_vendor.h:3:11`.
 
@@ -555,9 +583,17 @@ Phase 1, not surprises to be discovered later:
    not emit the `#include`s a declaration depends on, and (Phase 1) copies
    C++-only type spellings verbatim. A production header waits on the AST
    and the purity pass of Phase 2.
-2. **No AST.** All stages share the ANTLR parse tree; there is no
-   normalized representation to transform against. Phase 2 (trimming to
-   the target language) will need one or a bigger emitter.
+2. **AST is not wired in.** `internal/ast` (§5.5) provides a
+   declaration-granularity AST with token spans, but the `.c`/`.h` pipeline
+   still drives `sema` + `backend` off the raw parse tree; no pass consumes
+   the AST yet. Phase 2 (pure-C rewriting, grammar trimming) is what wires
+   it in.
+3. **Simple typedef accepts one type specifier only.** The grammar rule
+   `simpleTypedefDeclarator: typeSpecifier typedefName` allows a single
+   `typeSpecifier`, so `typedef unsigned int u32;` (two specifiers) is
+   rejected while `unsigned int g;` (declaration, `typeSpecifierSeq`) is
+   accepted. Pre-existing; a multi-specifier typedef needs the declarator
+   rule widened.
 3. **Five stages, not two passes.** README describes the sema pipeline
    as "two-pass"; pass1b (file-scope auto deduction with dependency
    ordering) is really a third pass, and the forbidden-scan and
