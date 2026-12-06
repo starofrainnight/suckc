@@ -7,27 +7,44 @@ written for contributors. For the language itself, see
 
 ## 1. Overview
 
-SuckC is a **source-to-source transpiler** (`*.suckc` → `.c`). It is not a
+SuckC is a **source-to-source transpiler** (`*.suckc` → `.c` / `.h`). It is not a
 full compiler: there is no IR, no optimizer, no type checker in the C
 sense, no runtime, and no ABI. Everything it does is syntax-level:
 walk an ANTLR4 parse tree of the input, deduce just enough type
 information to expand `auto`, and re-emit the original token text with a
 small number of substitutions.
 
+Its reason to exist is **source-level mixed compilation**: the generated `.c` /
+`.h` sit in the same build as hand-written and third-party C and C++ code. A
+SuckC module can wrap a vendor library and be called back by it, because the
+boundary is ordinary C linkage — no runtime, no ABI shim, no generated glue the
+vendor compiler has to understand. The mechanism that makes this work in the
+frontend is the **C-scope region** (§5.1): code delimited by
+`#pragma c_scope_begin` / `c_scope_end` is parsed by the C sub-grammar and
+passed through, so preprocessed vendor headers drop in unchanged.
+
 ```
-*.suckc ──► SuckC transpiler ──► .c ──► any vendor C compiler
+                   ┌──► .h ─┐
+*.suckc ──► SuckC  │        ├──► mix with vendor .c/.h ──► any vendor C compiler
+            transp.└──► .c ─┘
                   │
             ANTLR4 grammar
             (internal/parser)
 ```
+
+Today the pipeline emits only the `.c` (see §8, limitation 1); the `.h` is the
+planned second output of the same stage, carrying the declarations the `.c`
+defines so other translation units — SuckC or not — can include it.
 
 The roadmap is staged (README.md, "Roadmap"):
 
 - **Phase 1 (current)** — full C/C++ grammar; output is *verbatim token
   round-trip* with only `auto` expansion, region-marker erasure, and
   `extern "C"` erasure. The emitted `.c` may still contain C++ constructs.
+  `.h` emission is still pending (see §8).
 - **Phase 2** — trim the grammar to the target feature set; emit pure,
-  portable C.
+  portable C, and emit the matching `.h`, so a SuckC module is a drop-in
+  mixed-compilation unit beside vendor code.
 - **Later** — hardening against real vendor SDKs.
 
 The architecture below reflects Phase 1: every design decision trades
@@ -136,10 +153,11 @@ Plus cobra built-ins `--help` and `--version` (version string `0.1.0`,
 main.go:21). Errors are returned from `RunE`; cobra prints them plus
 usage to stderr and the process exits 1.
 
-**Header (`.h`) emission is not implemented.** README's flow diagram
-shows `.c / .h`, and `docs/syntax.md` mentions "the generated `.c`", but
-the only file the CLI writes is the sibling `.c`. Treat `.h` as planned,
-not present.
+**Header (`.h`) emission is not implemented.** The compiler generates the
+`.c` and the `.h` from the same pipeline stage, but only the `.c` writer is
+wired up today (`cmd/suckc/main.go`); the `.h` is the planned second output
+of `backend` (see §8, limitation 1 and the overview diagram in §1). Treat
+`.h` as planned, not present — the compatibility goal in §1 depends on it.
 
 ## 5. Components
 
@@ -500,8 +518,10 @@ Surfaced per project Rule 12 (fail loud); these are properties of
 Phase 1, not surprises to be discovered later:
 
 1. **No `.h` emission.** The CLI writes exactly one sibling `.c`
-   (main.go:62-63); README's "`.c` / `.h`" describes the target, not the
-   current state.
+   (main.go:62-63); the `.h` is the planned second output of the same
+   backend stage and is required for the §1 mixed-compilation goal. Until
+   it lands, README's "`.c` / `.h`" describes the target, not the current
+   state.
 2. **No AST.** All stages share the ANTLR parse tree; there is no
    normalized representation to transform against. Phase 2 (trimming to
    the target language) will need one or a bigger emitter.

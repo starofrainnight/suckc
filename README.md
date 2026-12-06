@@ -1,11 +1,22 @@
 # SuckC
 
 SuckC is a C-based language with C++-style modern syntax, and a transpiler that
-translates `*.suckc` sources into plain C (`.c` / `.h`) files.
+translates `*.suckc` sources into plain C. The target output is a `.c` and a
+`.h` pair; `.h` emission is still being built, so today's compiler emits only
+`.c`.
 
 It aims to be a universal, cross-compiler, cross-chip C-like language for
 embedded and microcontroller development — one codebase that runs across
 vendors, SDKs, and MCU toolchains.
+
+The output is meant to be **dropped straight into an existing C/C++ project**.
+A SuckC module produces a `.h` and a `.c`, and the two sides are fully
+source-compatible: a SuckC module can wrap, call into, and be called by
+third-party C and C++ libraries in the same build, with mixed compilation
+resolved by the ordinary C compiler. You do not rewrite the vendor code; you
+include it as you already do (see "How It Works" and `docs/syntax.md` §7).
+`.h` emission is still being built — the current compiler emits only `.c`
+(see "Current Status").
 
 ## What is SuckC?
 
@@ -13,9 +24,16 @@ SuckC starts from the C language and enriches it with carefully selected
 C++-style features — adding and trimming syntax to keep the C-like simplicity
 while gaining part of the expressiveness of modern C++.
 
+The features kept are not chosen for breadth; they are the ones that earned
+their place over years of embedded C/C++ work — the ergonomics that remove real
+friction on microcontrollers without dragging in the C++ runtime, templates, or
+build complexity that embedded toolchains handle poorly. The rest of C++ was
+deliberately left out (references, `class`, templates, namespaces, exceptions —
+`docs/syntax.md` §2-3).
+
 The compiler is **syntax-level only**: it performs pure syntax and
-syntax-sugar transformation, and generates **dependency-free** `.c` and `.h`
-output. There is no runtime, no ABI, no library requirement.
+syntax-sugar transformation, and aims to generate **dependency-free** `.c` and
+`.h` output. There is no runtime, no ABI, no library requirement.
 
 ## Motivation
 
@@ -33,8 +51,12 @@ independent of vendor support.
 
 ## Design Goals
 
-- **Full C compatibility** — SuckC code interoperates with existing C code;
-  the transpiler only performs syntax-level and syntax-sugar conversion.
+- **Full C/C++ compatibility, source-level mix** — SuckC generates a `.h` and a
+  `.c` that sit alongside third-party C/C++ libraries in one build. Existing C
+  and C++ code is pulled in as-is (vendored headers, `#include`, C-scope
+  regions — `docs/syntax.md` §7); SuckC code calls it and is called by it. The
+  transpiler only performs syntax-level and syntax-sugar conversion, so the
+  boundary is ordinary C linkage, not a new ABI.
 - **Cross-compiler, cross-chip** — generated `.c` / `.h` files compile with
   every mainstream embedded C compiler (C89 and up).
 - **One codebase, many targets** — write once, build for any MCU / embedded
@@ -42,17 +64,27 @@ independent of vendor support.
 - **Evolving syntax** — the language iterates at the transpiler level; no
   vendor cooperation required.
 - **Simple and C-like** — C++-style ergonomics without C++ complexity.
+- **No dedicated IDE or language-server plugin** — because the output is plain
+  C with generated `.h`/`.c`, the language reuses the existing C toolchain:
+  your current editor's C/C++ support, autocomplete, and debugging all keep
+  working against the generated code. The only artifact to maintain is the
+  transpiler itself; there is no parallel plugin ecosystem to keep in sync with
+  the language. Focus stays on the transpiler, not on re-implementing editor
+  tooling.
 
 ## How It Works
 
 ```
-*.suckc  ──►  SuckC transpiler  ──►  .c / .h  ──►  any vendor C compiler
-                    ▲
-               ANTLR4 grammar
+                ┌──► .h ─┐
+*.suckc ──► SuckC        ├──► mix with vendor .c/.h ──► any vendor C compiler
+            transpiler ──┴──► .c ─┘
+                ▲
+           ANTLR4 grammar
 ```
 
 The frontend is generated from ANTLR4 grammar files; the backend emits
-self-contained C sources.
+self-contained C sources plus the matching header, so a SuckC module is
+consumed by other code exactly like a hand-written C library.
 
 ## Roadmap
 
@@ -79,8 +111,10 @@ self-contained C sources.
 - **Implementation**: originally written in C++ (ANTLR4 + C++20); the C++
   codebase has been removed and the Go rewrite is underway. The CLI scaffold
   (cobra) is complete; the frontend reads `*.suckc` sources and builds the
-  ANTLR4 parse tree; code generation emits `.c` output next to each source
-  (Phase 1 identity emission — output still contains C++ constructs).
+  ANTLR4 parse tree; code generation currently emits the `.c` output next to
+  each source (Phase 1 identity emission — output still contains C++
+  constructs). **`.h` emission is not yet implemented**: the header is the
+  planned second output of the same pipeline (see `docs/architecture.md` §8).
 - **Frontend**: ANTLR4 grammar — `internal/parser/SuckCLexer.g4`,
   `internal/parser/SuckCParser.g4` (an independent C89 + used-C99 grammar), with
   the Go parser generated into the same package and committed, so the module
