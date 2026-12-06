@@ -571,8 +571,8 @@ Each package pins the behavior its layer owns:
 | `cmd/suckc` | end-to-end: generated `.c` byte-identical to input (Phase 1 identity), `-d` tree dump, flag validation, `auto i = 12` → `int i = 12`, `--target-bits 16` vs 32 (`long` vs `int` for `40000`), file-scope pointer deduction |
 | `internal/frontend` | valid/invalid parses, first-error reporting, `class` lexes as a plain identifier, function definitions require a parameter list; signature/typedef extraction table (variadic, unprototyped, func-ptr, K&R); region bounds/nesting rejection; real `gcc -E` fixtures for line markers |
 | `internal/sema` | deduction table across declarator forms and scopes, target-width effects, constant-gate accept/reject, arity and argument-shape matrices, canonicalization equivalences, scope shadowing |
-| `internal/backend` | byte round-trip, comment/whitespace preservation, substitution application, region-marker and `extern "C"` erasure, line-marker survival |
-| `internal/ast` | declaration kind classification (func/var/typedef/alias/region/empty), name extraction, span monotonicity, span re-render round-trip, `gcc -std=c89` acceptance on a re-rendered module |
+| `internal/backend` | byte round-trip, comment/whitespace preservation, substitution application, region-marker and `extern "C"` erasure, line-marker survival, AST↔`.c` token-coverage consistency |
+| `internal/ast` | declaration kind classification (func/var/typedef/alias/linkage/region/empty), name extraction, span monotonicity, span re-render round-trip, `gcc -std=c89` acceptance on a re-rendered module |
 
 Fixtures are deliberately *real* toolchain output: `internal/frontend/testdata/region_line_markers.c` is genuine `gcc -E -x c` output (with regeneration commands documented in region_test.go), and `testdata/lex_err_region.c` pins that a lexer error inside a region is reported as `bad_vendor.h:3:11`.
 
@@ -587,11 +587,14 @@ Phase 1, not surprises to be discovered later:
    not emit the `#include`s a declaration depends on, and (Phase 1) copies
    C++-only type spellings verbatim. A production header waits on the AST
    and the purity pass of Phase 2.
-2. **AST drives `.h` only.** `internal/ast` (§5.5) provides a
-   declaration-granularity AST with token spans, and the `.h` emitter
-   dispatches on it. The `.c` emitter still walks the parse tree to preserve
-   hidden tokens and layout; wiring the AST into `.c` (or verifying its
-   spans against that output) is a later Phase 2 step.
+2. **AST drives `.h`; `.c` is only cross-checked.** `internal/ast` (§5.5)
+   provides a declaration-granularity AST with token spans, and the `.h`
+   emitter dispatches on it. The `.c` emitter still walks the parse tree to
+   preserve hidden tokens and layout; it is not AST-driven. A consistency
+   test (`internal/backend/ast_consistency_test.go`) asserts that every
+   visible, non-erased top-level token the `.c` emitter emits falls inside
+   some declaration's span, so the AST cannot silently drift from `.c`
+   output. Driving `.c` from the AST is a later Phase 2 step.
 3. **Simple typedef accepts one type specifier only.** The grammar rule
    `simpleTypedefDeclarator: typeSpecifier typedefName` allows a single
    `typeSpecifier`, so `typedef unsigned int u32;` (two specifiers) is
