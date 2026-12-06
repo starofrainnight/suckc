@@ -126,7 +126,7 @@ func TestGenerateFileKeepsDir(t *testing.T) {
 }
 
 func TestDebugFlag(t *testing.T) {
-	stdout, _, err := runCommand("-d", "../../SuckC.suckc")
+	stdout, _, err := runCommand("-d", "../../testdata/samples/full/SuckC.suckc")
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}

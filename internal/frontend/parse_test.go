@@ -66,7 +66,7 @@ func TestParseFileMissing(t *testing.T) {
 }
 
 func TestParseFileSample(t *testing.T) {
-	res, err := ParseFile("../../SuckC.suckc")
+	res, err := ParseFile("../../testdata/samples/full/SuckC.suckc")
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}

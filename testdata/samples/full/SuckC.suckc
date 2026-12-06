@@ -1,0 +1,51 @@
+#pragma c_scope_begin
+#include <stdio.h>
+#pragma c_scope_end
+
+// bool cced = 1 ? 2 : 3 && (5 ? 6 : 7);
+// extern const bool b(true);
+// bool (*a)(bool param) = 0;
+// bool c(cced);
+// using FuncPtrAlt = void (*)(int, int);
+// auto v = (throw 1, 3);
+
+// #include <stdio.h>
+// extern void (*func_ptr)(void);
+// int b;
+
+// extern "C" int a = 12;
+// extern int c = 1 + 1 * 3;
+// extern int d = 2;
+
+// int *e;
+// int **f;
+// int ***g;
+
+// class Kknd {
+// public:
+//   typedef int aaa;
+// };
+
+// cced C { int a; };
+
+typedef void (*func_type)(int a);
+typedef int kknd;
+typedef Kknd::aaa kknd2;
+using func_type2 = void (*)(int a);
+int a = 0;
+
+int c[]{0, 1};
+
+auto *ff = &a;
+void func_a() {
+  auto i = 0;
+  auto j = 0.17;
+  printf("func_a\n");
+}
+
+// extern "C" void func_b() {
+//   for (int i = 0; i < 10; i++) {
+//     printf("%d\n", i);
+//   }
+//   printf("func_b\n");
+// }
