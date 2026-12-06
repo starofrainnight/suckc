@@ -99,6 +99,14 @@ self-contained C sources.
 See [docs/index.md](docs/index.md) for an index of the documentation under
 `docs/` — the language syntax and naming conventions for users.
 
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
+
+Copyright 2026 Hong-She Liang &lt;sorn@taorules.com&gt;.
+
+See [NOTICE](NOTICE) for attribution details.
+
 ## Build & Run
 
 ```bash
