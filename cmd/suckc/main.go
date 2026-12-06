@@ -25,6 +25,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/starofrainnight/suckc/internal/ast"
 	"github.com/starofrainnight/suckc/internal/backend"
 	"github.com/starofrainnight/suckc/internal/frontend"
 	"github.com/starofrainnight/suckc/internal/sema"
@@ -75,13 +76,18 @@ func newRootCmd() *cobra.Command {
 				return fmt.Errorf("generate %s: %w", file, err)
 			}
 
+			tu, err := ast.Build(result)
+			if err != nil {
+				return fmt.Errorf("build AST %s: %w", file, err)
+			}
+
 			stem := strings.TrimSuffix(file, filepath.Ext(file))
 			outC := stem + ".c"
 			if err := os.WriteFile(outC, []byte(src), 0o644); err != nil {
 				return fmt.Errorf("write %s: %w", outC, err)
 			}
 
-			hdr, err := backend.GenerateHeader(result, subs, filepath.Base(stem))
+			hdr, err := backend.GenerateHeaderFromAST(result, tu, subs, filepath.Base(stem))
 			if err != nil {
 				return fmt.Errorf("generate header %s: %w", file, err)
 			}

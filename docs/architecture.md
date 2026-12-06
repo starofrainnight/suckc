@@ -100,8 +100,8 @@ Dependencies flow strictly downward; there are no cycles:
 cmd/suckc ──► frontend ──► parser
      │            │
      ├──► sema ───┤        (sema reads *frontend.ParseResult; never calls frontend)
-     ├──► ast ────┤        (ast reads *frontend.ParseResult; Phase 2, not yet
-     │            │         wired into the .c/.h pipeline)
+     ├──► ast ────┤        (ast reads *frontend.ParseResult; drives the .h
+     │            │         output, the .c emitter still walks the tree)
      └──► backend ┘        (backend reads *frontend.ParseResult + a map; never
                            imports sema — the contract is map[int]string)
 ```
@@ -473,10 +473,11 @@ overridden method, `VisitTerminal` (generate.go:84):
    markers survive), else the token's verbatim text.
 4. Flush trailing hidden tokens, return the buffer.
 
-The backend has no AST of its own, no pretty-printer, and no formatting
-stage; it works on the `map[int]string` contract and emits verbatim token
-text with substitutions applied (the declaration AST in §5.5 is a separate,
-not-yet-wired Phase 2 package). Tests pin this
+The `.c` emitter keeps no AST of its own, no pretty-printer, and no
+formatting stage; it works on the `map[int]string` contract and emits
+verbatim token text with substitutions applied. The declaration AST in §5.5
+drives the `.h` output (§5.5) but not the `.c` emitter, which still walks
+the tree to preserve hidden tokens and layout. Tests pin this
 round-trip property directly: `TestGenerateRoundTrip` asserts generated
 output **equals input** for a source with no substitutions
 (generate_test.go:9).
@@ -524,8 +525,11 @@ for Phase 2 (pure-C rewriting and grammar trimming): later passes work
 against a stable declaration shape instead of re-inspecting grammar contexts
 by hand.
 
-The package is **not yet wired into the `.c`/`.h` pipeline**; `cmd/suckc`
-still drives `sema` + `backend` directly. Its acceptance test
+The package drives the `.h` output (§5.4): `cmd/suckc` builds the AST once
+and calls `backend.GenerateHeaderFromAST`, which dispatches on `Decl` kind
+and renders from spans; the `.h` emitter no longer inspects grammar
+contexts. The `.c` emitter still walks the tree to preserve hidden tokens
+and layout, so the AST does not yet feed it. The acceptance test
 (`internal/ast/endstate_test.go`) ties the AST to the project's end state: a C
 module is parsed, built, re-rendered from spans, and the re-rendered source
 must compile with `gcc -std=c89`.
@@ -583,11 +587,11 @@ Phase 1, not surprises to be discovered later:
    not emit the `#include`s a declaration depends on, and (Phase 1) copies
    C++-only type spellings verbatim. A production header waits on the AST
    and the purity pass of Phase 2.
-2. **AST is not wired in.** `internal/ast` (§5.5) provides a
-   declaration-granularity AST with token spans, but the `.c`/`.h` pipeline
-   still drives `sema` + `backend` off the raw parse tree; no pass consumes
-   the AST yet. Phase 2 (pure-C rewriting, grammar trimming) is what wires
-   it in.
+2. **AST drives `.h` only.** `internal/ast` (§5.5) provides a
+   declaration-granularity AST with token spans, and the `.h` emitter
+   dispatches on it. The `.c` emitter still walks the parse tree to preserve
+   hidden tokens and layout; wiring the AST into `.c` (or verifying its
+   spans against that output) is a later Phase 2 step.
 3. **Simple typedef accepts one type specifier only.** The grammar rule
    `simpleTypedefDeclarator: typeSpecifier typedefName` allows a single
    `typeSpecifier`, so `typedef unsigned int u32;` (two specifiers) is
