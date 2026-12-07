@@ -15,3 +15,6 @@ Index of documents under `docs/`.
 - [architecture.md](architecture.md) — SuckC compiler architecture: package
   layout, the `.suckc` → `.c` pipeline, and each component's responsibilities.
   Read this first before working on the compiler internals.
+- [roadmap.md](roadmap.md) — what works today, the open gaps (most notably
+  the missing SuckC-specific sugar and the C++ leaks in emitted `.c`), and
+  the suggested order of work. Planning input, not a milestone promise.
