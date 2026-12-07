@@ -17,6 +17,9 @@
 package backend
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
+	"io"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -39,12 +42,14 @@ import (
 // storage. C-scope regions are skipped: they import vendor code, which the
 // consumer already gets from the vendor header, not from here.
 //
-// guardStem names the include guard (typically the output file's base name
-// without extension). Each token is emitted in source order, joined by a
-// single space, with the same substitutions as Generate — enough for a
-// readable, compilable header, without tryng to preserve the original
-// whitespace of a slice of the file.
+// guardStem is retained for call-site compatibility; the include guard is now
+// a UUID digest of the token stream (headerGuard), independent of the output
+// name. Each token is emitted in source order, joined by a single space, with
+// the same substitutions as Generate — enough for a readable, compilable
+// header, without trying to preserve the original whitespace of a slice of
+// the file.
 func GenerateHeader(res *frontend.ParseResult, subs map[int]string, guardStem string) (string, error) {
+	_ = guardStem
 	tu, err := ast.Build(res)
 	if err != nil {
 		return "", err
@@ -84,29 +89,28 @@ func (h *headerEmitter) span(start, stop int) string {
 	return strings.Join(parts, " ")
 }
 
-// sanitizeGuard turns a file stem into a valid C macro identifier:
-// non-alphanumeric bytes become underscores, and an identifier that would
-// start with a digit gets a leading underscore. Empty input yields "" (no
-// guard).
-func sanitizeGuard(stem string) string {
-	if stem == "" {
-		return ""
+// guardPrefix starts every generated include guard. The suffix is a UUID
+// derived from the translation unit's token stream, so the guard is unique
+// per source and stable across regenerations.
+const guardPrefix = "_9M_SUCKC_"
+
+// headerGuard builds the include-guard macro for a parsed unit: guardPrefix
+// followed by a UUID-shaped digest of the token stream, e.g.
+// `_9M_SUCKC_49507ECD_01C5_0018_024A_187C5586D56E`. The digest is the source
+// SHA-1 truncated to 16 bytes and rendered as eight uppercase hex groups
+// (8-4-4-4-12) joined by underscores, a valid C identifier.
+func headerGuard(res *frontend.ParseResult) string {
+	h := sha1.New()
+	for _, tok := range res.Tokens {
+		io.WriteString(h, tok.GetText())
+		io.WriteString(h, "\x00")
 	}
-	var b strings.Builder
-	for _, r := range stem {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
-		}
-	}
-	g := b.String()
-	if g == "" {
-		return ""
-	}
-	if c := g[0]; c >= '0' && c <= '9' {
-		g = "_" + g
-	}
-	return strings.ToUpper(g)
+	sum := h.Sum(nil)
+	var u [16]byte
+	copy(u[:], sum[:16])
+	u[6] = (u[6] & 0x0f) | 0x50 // version 5 (name-based, SHA-1)
+	u[8] = (u[8] & 0x3f) | 0x80 // RFC 4122 variant
+	hexs := strings.ToUpper(hex.EncodeToString(u[:]))
+	return guardPrefix + hexs[0:8] + "_" + hexs[8:12] + "_" +
+		hexs[12:16] + "_" + hexs[16:20] + "_" + hexs[20:32]
 }

@@ -38,21 +38,47 @@ func headerFor(t *testing.T, src, stem string) string {
 
 func TestGenerateHeaderGuard(t *testing.T) {
 	got := headerFor(t, "int a;\n", "my-mod")
-	if !strings.HasPrefix(got, "#ifndef MY_MOD\n#define MY_MOD\n") {
-		t.Errorf("missing/incorrect opening guard:\n%s", got)
+	if !strings.Contains(got, "#ifndef "+guardPrefix) {
+		t.Errorf("missing UUID guard prefix:\n%s", got)
 	}
-	if !strings.HasSuffix(got, "#endif /* MY_MOD */\n") {
-		t.Errorf("missing/incorrect closing guard:\n%s", got)
+	// Guard must be stable for identical source.
+	again := headerFor(t, "int a;\n", "other-stem")
+	if !strings.Contains(again, headerPrefixLine(got)) {
+		t.Errorf("guard not stable across stems:\n%s\nvs\n%s", got, again)
+	}
+	if !strings.HasSuffix(got, " */\n") {
+		t.Errorf("missing closing guard comment:\n%s", got)
 	}
 }
 
-func TestGenerateHeaderNoGuardOnEmptyStem(t *testing.T) {
-	got := headerFor(t, "int a;\n", "")
-	if strings.Contains(got, "#ifndef") || strings.Contains(got, "#endif") {
-		t.Errorf("expected no guard with empty stem, got:\n%s", got)
+func headerPrefixLine(h string) string {
+	for _, line := range strings.Split(h, "\n") {
+		if strings.HasPrefix(line, "#ifndef ") {
+			return line
+		}
 	}
-	if !strings.Contains(got, "int a ;") {
-		t.Errorf("expected declaration still emitted, got:\n%s", got)
+	return ""
+}
+
+func TestGenerateHeaderExternCBlock(t *testing.T) {
+	src := "typedef int kknd;\nint counter = 42;\nint add(int a, int b) { return a + b; }\n"
+	got := headerFor(t, src, "t")
+	if !strings.Contains(got, "#ifdef __cplusplus\nextern \"C\" {\n#endif") {
+		t.Errorf("missing extern C opening:\n%s", got)
+	}
+	if !strings.Contains(got, "#ifdef __cplusplus\n}\n#endif") {
+		t.Errorf("missing extern C closing:\n%s", got)
+	}
+	// Types sit outside the C block; variables and prototypes inside it.
+	open := strings.Index(got, "extern \"C\" {")
+	typedefIdx := strings.Index(got, "typedef int kknd ;")
+	externIdx := strings.Index(got, "extern int counter ;")
+	protoIdx := strings.Index(got, "int add ( int a , int b ) ;")
+	if typedefIdx < 0 || typedefIdx > open {
+		t.Errorf("typedef should precede the extern C block:\n%s", got)
+	}
+	if externIdx < open || protoIdx < open {
+		t.Errorf("extern var and prototype should follow the C block open:\n%s", got)
 	}
 }
 
@@ -66,7 +92,7 @@ func TestGenerateHeaderKeepsTypedef(t *testing.T) {
 func TestGenerateHeaderFunctionDefinitionBecomesPrototype(t *testing.T) {
 	src := "int add(int a, int b) { return a + b; }\n"
 	got := headerFor(t, src, "t")
-	if strings.Contains(got, "return") || strings.Contains(got, "{") {
+	if strings.Contains(got, "return") {
 		t.Errorf("function body leaked into header:\n%s", got)
 	}
 	if !strings.Contains(got, "int add ( int a , int b ) ;") {

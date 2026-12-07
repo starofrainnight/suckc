@@ -47,80 +47,95 @@ func GenerateHeaderFromAST(res *frontend.ParseResult, tu *ast.TranslationUnit, s
 
 	h := &headerEmitter{tokens: res.Tokens, subs: repl}
 
-	guard := sanitizeGuard(guardStem)
-	var sb strings.Builder
-	if guard != "" {
-		sb.WriteString("#ifndef ")
-		sb.WriteString(guard)
-		sb.WriteString("\n#define ")
-		sb.WriteString(guard)
-		sb.WriteString("\n\n")
+	guard := headerGuard(res)
+
+	var types []string   // typedefs, structs, raw declarations — outside the C block
+	var externs []string // variables and prototypes — inside extern "C"
+	for _, d := range tu.Decls {
+		typ, ext := h.classify(d)
+		for _, l := range typ {
+			types = append(types, l)
+		}
+		for _, l := range ext {
+			externs = append(externs, l)
+		}
 	}
 
-	for _, d := range tu.Decls {
-		line := h.decl(d)
-		if line == "" {
-			continue
-		}
-		sb.WriteString(line)
+	var sb strings.Builder
+	sb.WriteString("#ifndef ")
+	sb.WriteString(guard)
+	sb.WriteString("\n#define ")
+	sb.WriteString(guard)
+	sb.WriteString("\n\n")
+
+	for _, l := range types {
+		sb.WriteString(l)
 		sb.WriteString("\n")
 	}
 
-	if guard != "" {
-		sb.WriteString("\n#endif /* ")
-		sb.WriteString(guard)
-		sb.WriteString(" */\n")
+	if len(externs) > 0 {
+		sb.WriteString("\n")
+		sb.WriteString("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n")
+		for _, l := range externs {
+			sb.WriteString(l)
+			sb.WriteString("\n")
+		}
+		sb.WriteString("\n#ifdef __cplusplus\n}\n#endif\n")
 	}
+
+	sb.WriteString("\n#endif /* ")
+	sb.WriteString(guard)
+	sb.WriteString(" */\n")
 
 	return sb.String(), nil
 }
 
-// decl renders one AST declaration as a header line, or "" when it contributes
-// nothing to the interface.
-func (h *headerEmitter) decl(d ast.Decl) string {
+// classify splits one declaration into lines that belong outside the
+// extern "C" block (types, structs) and lines that belong inside it
+// (variables and function prototypes).
+func (h *headerEmitter) classify(d ast.Decl) (types, externs []string) {
 	switch n := d.(type) {
 	case ast.FuncDecl:
 		if !n.IsDefinition || n.BodyStart < 0 {
-			return ""
+			return nil, nil
 		}
 		start, _ := n.Span()
 		head := h.span(start, n.BodyStart-1)
 		if head == "" {
-			return ""
+			return nil, nil
 		}
-		return head + " ;"
+		return nil, []string{head + " ;"}
 	case ast.VarDecl:
 		start, stop := n.Span()
 		if n.HasInitializer && n.InitStart >= 0 {
 			head := h.span(start, n.InitStart-1)
 			if head == "" {
-				return ""
+				return nil, nil
 			}
 			if !strings.HasPrefix(head, "extern ") && !strings.HasPrefix(head, "static ") {
 				head = "extern " + head
 			}
-			return head + " ;"
+			return nil, []string{head + " ;"}
 		}
-		return h.span(start, stop)
+		return nil, []string{h.span(start, stop)}
 	case ast.TypedefDecl:
 		start, stop := n.Span()
-		return h.span(start, stop)
+		return []string{h.span(start, stop)}, nil
 	case ast.LinkageDecl:
-		var lines []string
 		for _, m := range n.Members {
-			if l := h.decl(m); l != "" {
-				lines = append(lines, l)
-			}
+			t, e := h.classify(m)
+			types = append(types, t...)
+			externs = append(externs, e...)
 		}
-		return strings.Join(lines, "\n")
+		return types, externs
 	case ast.RegionDecl:
-		return ""
+		return nil, nil
 	case ast.RawDecl:
 		if n.Kind == "empty" {
-			return ""
+			return nil, nil
 		}
 		start, stop := n.Span()
-		return h.span(start, stop)
+		return []string{h.span(start, stop)}, nil
 	}
-	return ""
+	return nil, nil
 }

@@ -161,10 +161,12 @@ usage to stderr and the process exits 1.
 
 **Header (`.h`) emission is implemented** by `backend.GenerateHeader`
 (internal/backend/header.go, §5.4). The CLI writes both a sibling `.c` and a
-sibling `.h` (main.go: RunE). The header is a Phase-1 extraction: an include
-guard plus the file-scope interface — typedefs, struct/union definitions,
-function prototypes (a definition's signature with the body dropped), and
-`extern` variable declarations (initializers are stripped). C-scope regions
+sibling `.h` (main.go: RunE). The header is a Phase-1 extraction: a UUID
+include guard (`_9M_SUCKC_<uuid>`) plus the file-scope interface — typedefs,
+struct/union definitions, function prototypes (a definition's signature with
+the body dropped), and `extern` variable declarations (initializers are
+stripped), the callable parts wrapped in `#ifdef __cplusplus extern "C"`.
+C-scope regions
 are skipped, since they import vendor code the consumer already has.
 
 ## 5. Components
@@ -489,20 +491,52 @@ function shares the same parse tree and the same substitution map:
 func GenerateHeader(res *frontend.ParseResult, subs map[int]string, guardStem string) (string, error)
 ```
 
-It walks the top-level `declarationSeq` and emits, between an include guard
-(`#ifndef GUARD / #define GUARD ... #endif`, guard derived from `guardStem`),
-a token-span rendering of each declaration — tokens joined by single spaces,
-not the source whitespace (a header need not preserve layout):
+It walks the top-level `declarationSeq` and emits a token-span rendering of
+each declaration — tokens joined by single spaces, not the source whitespace
+(a header need not preserve layout), inside a UUID include guard, with the
+callable interface in an `extern "C"` block:
 
-- **function definition** → its signature with the body replaced by `;`.
+```c
+#ifndef _9M_SUCKC_49507ECD_01C5_0018_024A_187C5586D56E
+#define _9M_SUCKC_49507ECD_01C5_0018_024A_187C5586D56E
+
+/* types: typedefs, struct/union definitions */
+typedef int kknd ;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* interface: variables and function prototypes */
+extern int counter ;
+int add ( int a , int b ) ;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* _9M_SUCKC_49507ECD_01C5_0018_024A_187C5586D56E */
+```
+
+The guard is `_9M_SUCKC_` followed by a UUID-shaped digest (SHA-1 of the
+token stream, 8-4-4-4-12 uppercase hex groups). It is unique per source and
+stable across regenerations, independent of the output path. The
+variables and prototypes sit inside `#ifdef __cplusplus extern "C" {...}`
+so a C++ consumer links against C-mangled symbols; types stay outside it.
+
+Declarations are classified:
+
+- **function definition** → its signature with the body replaced by `;`,
+  inside the `extern "C"` block.
 - **simple declaration with an initializer** → `extern`-prefixed declaration
-  without the initializer. `int c[]{0,1};` becomes `extern int c [ ] ;`
-  (valid for an unknown-bound array; a bare `int a;` in a header would be a
-  tentative definition each including unit defines). A declaration already
-  spell `extern` or `static` is left as-is.
-- **typedef / using / alias / static_assert / asm** → kept verbatim.
+  without the initializer, inside the `extern "C"` block. `int c[]{0,1};`
+  becomes `extern int c [ ] ;` (valid for an unknown-bound array; a bare
+  `int a;` in a header would be a tentative definition each including unit
+  defines). A declaration already spelled `extern` or `static` is left as-is.
+- **typedef / using / alias / static_assert / asm** → kept verbatim, outside
+  the `extern "C"` block.
 - **linkage-specification** (`extern "C" { ... }`) → its members re-emitted
-  (the wrapper tokens are erased by `ToErase`).
+  and re-classified (the wrapper tokens are erased by `ToErase`).
 - **C-scope region, empty declaration** → skipped (vendor code comes from the
   vendor header).
 
