@@ -164,13 +164,14 @@ are C constructs — they are neither rejected nor used to deduce a type.
 
 Declarations, in the C dialect: multi-word and vendor type specifiers,
 pointer/array/function declarators, comma-separated init-declarator lists,
-bitfields, `typedef`, enumerations, struct/union/enum definitions including
-anonymous members, function definitions with K&R parameter lists, and
-`extern "C" { ... }`. Function bodies use a C expression and statement
-subgrammar. Vendor extensions pass through: `__attribute__` (both
-spellings), `__declspec`, `__typeof__`, `typeof`, `__asm__` labels,
-`__extension__`, `restrict`, and pointer modifiers such as `__packed`,
-`__sptr`, `__w64`, `__ptr32`.
+bitfields, `typedef` (including multi-word specifiers such as
+`typedef unsigned long long u64;`), enumerations, struct/union/enum
+definitions including anonymous members, function definitions with K&R
+parameter lists, and `extern "C" { ... }`. Function bodies use a C
+expression and statement subgrammar. Vendor extensions pass through:
+`__attribute__` (both spellings), `__declspec`, `__typeof__`, `typeof`,
+`__asm__` labels, `__extension__`, `restrict`, and pointer modifiers such
+as `__packed`, `__sptr`, `__w64`, `__ptr32`.
 
 Constructs that are not C are rejected, not passed through: `namespace`,
 `class`, and templates are syntax errors inside a region, exactly as they are

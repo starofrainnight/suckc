@@ -536,7 +536,7 @@ blockDeclaration:
 functionPointerDeclarator:
     typeSpecifier LeftParen Star typedefName RightParen parametersAndQualifiers
 ;
-simpleTypedefDeclarator: typeSpecifier typedefName;
+simpleTypedefDeclarator: typeSpecifier+ typedefName;
 
 typedefDeclaration: Typedef (functionPointerDeclarator | simpleTypedefDeclarator) Semi;
 

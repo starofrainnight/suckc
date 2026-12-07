@@ -595,12 +595,6 @@ Phase 1, not surprises to be discovered later:
    visible, non-erased top-level token the `.c` emitter emits falls inside
    some declaration's span, so the AST cannot silently drift from `.c`
    output. Driving `.c` from the AST is a later Phase 2 step.
-3. **Simple typedef accepts one type specifier only.** The grammar rule
-   `simpleTypedefDeclarator: typeSpecifier typedefName` allows a single
-   `typeSpecifier`, so `typedef unsigned int u32;` (two specifiers) is
-   rejected while `unsigned int g;` (declaration, `typeSpecifierSeq`) is
-   accepted. Pre-existing; a multi-specifier typedef needs the declarator
-   rule widened.
 3. **Five stages, not two passes.** README describes the sema pipeline
    as "two-pass"; pass1b (file-scope auto deduction with dependency
    ordering) is really a third pass, and the forbidden-scan and

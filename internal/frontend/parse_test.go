@@ -136,3 +136,20 @@ func TestParseSourceStruct(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSourceTypedef(t *testing.T) {
+	for _, src := range []string{
+		"typedef int kknd;\n",
+		"typedef unsigned int u32;\n",
+		"typedef unsigned long long u64;\n",
+		"typedef const unsigned char uc;\n",
+		"typedef struct S X;\n",
+		"typedef struct { int a; } Anon;\n",
+		"typedef int other;\n",
+		"typedef void (*fp)(int);\n",
+	} {
+		if _, err := ParseSource(src); err != nil {
+			t.Errorf("%q: expected no error, got %v", src, err)
+		}
+	}
+}
