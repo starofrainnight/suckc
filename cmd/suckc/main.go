@@ -70,6 +70,9 @@ func newRootCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			for idx, text := range backend.Lower(result) {
+				subs[idx] = text
+			}
 
 			src, err := backend.Generate(result, subs)
 			if err != nil {

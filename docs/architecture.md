@@ -568,6 +568,33 @@ and layout, so the AST does not yet feed it. The acceptance test
 module is parsed, built, re-rendered from spans, and the re-rendered source
 must compile with `gcc -std=c89`.
 
+### 5.6 `internal/backend/lower.go` — C++→C lowering (Phase 1 output fix)
+
+`Lower(res)` is a syntactic pass over the same parse tree. Because the
+frontend accepts the full C/C++ grammar, the tree can hold spellings that are
+not C89; this pass returns an extra `map[int]string` of token substitutions
+that turns them into plain C. `cmd/suckc` merges the result into the `sema`
+substitution map before both `Generate` and `GenerateHeaderFromAST`, so the
+same lowering carries into `.c` and `.h`.
+
+Lowered forms:
+
+- `using X = T;` → `typedef T X;`. The whole declaration collapses into its
+  first token (the operand reorder — `X` after `T` — is not expressible as
+  per-token replacements). The name is placed where C declares it: trailing a
+  plain type, inside a pointer/array/function abstract declarator
+  (`(*)(int)` → `(*X)(int)`, `[10]` → `X[10]`), after a trailing `*`.
+- `int c[]{...}` → `int c[] = {...}`: a braced initializer with no `=` gains
+  one (C89 requires it).
+- `// comment` → `/* comment */`. Line comments are hidden-channel tokens
+  absent from the parse tree, so a separate token-stream scan lowers them; a
+  `*/` inside the body is split to `* /`.
+
+Code inside a C-scope region is never lowered: it is vendor code compiled
+as-is. The end-to-end gate (`internal/backend/e2e_c89_test.go`) runs every
+`testdata/samples/*/*.suckc` through the full pipeline and requires both the
+emitted `.c` and `.h` to pass `gcc -std=c89 -pedantic`.
+
 ## 6. Diagnostics model
 
 Two error types with different formats, because `Error`'s wording is
@@ -602,10 +629,10 @@ Each package pins the behavior its layer owns:
 
 | Package | What is pinned |
 | --- | --- |
-| `cmd/suckc` | end-to-end: generated `.c` byte-identical to input (Phase 1 identity), `-d` tree dump, flag validation, `auto i = 12` → `int i = 12`, `--target-bits 16` vs 32 (`long` vs `int` for `40000`), file-scope pointer deduction |
+| `cmd/suckc` | end-to-end: generated `.c` byte-identical to input for plain C, `-d` tree dump, flag validation, `auto i = 12` → `int i = 12`, `--target-bits 16` vs 32 (`long` vs `int` for `40000`), file-scope pointer deduction |
 | `internal/frontend` | valid/invalid parses, first-error reporting, `class` lexes as a plain identifier, function definitions require a parameter list; signature/typedef extraction table (variadic, unprototyped, func-ptr, K&R); region bounds/nesting rejection; real `gcc -E` fixtures for line markers |
 | `internal/sema` | deduction table across declarator forms and scopes, target-width effects, constant-gate accept/reject, arity and argument-shape matrices, canonicalization equivalences, scope shadowing |
-| `internal/backend` | byte round-trip, comment/whitespace preservation, substitution application, region-marker and `extern "C"` erasure, line-marker survival, AST↔`.c` token-coverage consistency |
+| `internal/backend` | byte round-trip for plain-C input, comment/whitespace preservation, substitution application, region-marker and `extern "C"` erasure, line-marker survival, AST↔`.c` token-coverage consistency; C++→C lowering (`using`→`typedef`, braced-init `=`, `//`→`/* */`) and the end-to-end `gcc -std=c89 -pedantic` gate over every sample (`.c` and `.h`) |
 | `internal/ast` | declaration kind classification (func/var/typedef/alias/linkage/region/empty), name extraction, span monotonicity, span re-render round-trip, `gcc -std=c89` acceptance on a re-rendered module |
 
 Fixtures are deliberately *real* toolchain output: `internal/frontend/testdata/region_line_markers.c` is genuine `gcc -E -x c` output (with regeneration commands documented in region_test.go), and `testdata/lex_err_region.c` pins that a lexer error inside a region is reported as `bad_vendor.h:3:11`.

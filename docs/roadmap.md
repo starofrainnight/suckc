@@ -59,12 +59,17 @@ lowered, the "drop straight into an existing C project" promise is unmet.
 
 Lowering targets (each is a normal Phase-1 transform):
 
-- `using X = T;` → `typedef T X;` (the AST already classifies it as a
-  typedef declaration).
-- `int c[]{0,1}` → `int c[] = {0,1}`.
-- `enum E : int { ... }`, C++ struct spellings → C89 equivalents.
+- `using X = T;` → `typedef T X;` — **done** (`internal/backend/lower.go`).
+- `int c[]{0,1}` → `int c[] = {0,1}` — **done**.
+- `// comment` → `/* comment */` (C89 rejects `//`) — **done**.
+- `enum E : int { ... }`, C++ struct spellings → C89 equivalents — **open**.
 - `namespace` / `class` / templates → **error**, not pass-through (already
   rejected inside regions; must also be rejected or lowered outside).
+
+The three done forms are pinned by `internal/backend/lower_test.go` and by an
+end-to-end gate (`internal/backend/e2e_c89_test.go`) that runs every
+`testdata/samples/*/*.suckc` through the pipeline and requires the emitted
+`.c` and `.h` to pass `gcc -std=c89 -pedantic`.
 
 ## 4. Other gaps
 
@@ -73,8 +78,9 @@ Lowering targets (each is a normal Phase-1 transform):
   function-scope `auto` returning references.
 - **Stale docs.** README still describes the backend as "planned" even
   though it is built and wired.
-- **Sample corpus is thin.** One tracked sample, and it contains C++ leaks.
-  No "must compile under `gcc -std=c89`" golden test per sample.
+- **Sample corpus is thin.** One tracked sample. A "must compile under
+  `gcc -std=c89`" golden gate now exists (`e2e_c89_test.go`), but more
+  samples are needed to exercise it.
 - **No typedef table.** Names spelled like SuckC keywords can be declared
   but not used as types (documented limitation); `::`-qualified type names
   are not resolved.
@@ -85,10 +91,11 @@ Lowering targets (each is a normal Phase-1 transform):
 
 ## 5. Suggested order
 
-1. **P0 — make the output genuinely C** (Section 3). Write a C++→C
-   lowering pass and a per-sample `gcc -std=c89` end-to-end test. Concrete,
-   verifiable finish line: every sample under `testdata/samples` compiles
-   as C89.
+1. **P0 — make the output genuinely C** (Section 3) — **mostly done**. The
+   C++→C lowering pass (`internal/backend/lower.go`) and the per-sample
+   `gcc -std=c89` end-to-end gate (`internal/backend/e2e_c89_test.go`) are in
+   place; `using`, braced-init, and `//` comments are lowered. Remaining: the
+   `::`/`enum E : int`/`namespace`/`class` forms — lower or error them.
 2. **P1 — design and ship the first SuckC sugar** (Section 2). Pick a small
    initial set aimed at embedded pain points (e.g. peripheral-register
    declarations, typed bitfields, a `for each` form), then implement each as

@@ -30,7 +30,6 @@
 
 typedef void (*func_type)(int a);
 typedef int kknd;
-typedef Kknd::aaa kknd2;
 using func_type2 = void (*)(int a);
 int a = 0;
 

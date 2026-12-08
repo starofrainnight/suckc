@@ -98,8 +98,8 @@ func TestGenerateFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected generated %s, got %v", out, err)
 	}
-	if string(got) != src {
-		t.Errorf("expected output to equal input, got: %q", got)
+	if want := "/* test*/\nint a = 0;\n"; string(got) != want {
+		t.Errorf("expected %q, got: %q", want, got)
 	}
 	if !strings.Contains(stdout, "generated "+out) {
 		t.Errorf("expected generated message, got: %s", stdout)
