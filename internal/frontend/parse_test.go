@@ -153,3 +153,18 @@ func TestParseSourceTypedef(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSourceUsingAlias(t *testing.T) {
+	for _, src := range []string{
+		"using handle = int;\n",
+		"using ip = int *;\n",
+		"using fp = void (*)(int a);\n",
+		"using buf = int[10];\n",
+		"using grid = int[3][4];\n",
+		"using p = int*[5];\n",
+	} {
+		if _, err := ParseSource(src); err != nil {
+			t.Errorf("%q: expected no error, got %v", src, err)
+		}
+	}
+}

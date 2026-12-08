@@ -58,6 +58,27 @@ func TestLowerUsingPointer(t *testing.T) {
 	}
 }
 
+func TestLowerUsingArray(t *testing.T) {
+	got := lowerGenerate(t, "using buf = int[10];\n")
+	if want := "typedef int buf [ 10 ] ;"; !strings.Contains(got, want) {
+		t.Errorf("got %q, want substring %q", got, want)
+	}
+}
+
+func TestLowerUsingArray2D(t *testing.T) {
+	got := lowerGenerate(t, "using grid = int[3][4];\n")
+	if want := "typedef int grid [ 3 ] [ 4 ] ;"; !strings.Contains(got, want) {
+		t.Errorf("got %q, want substring %q", got, want)
+	}
+}
+
+func TestLowerUsingPointerArray(t *testing.T) {
+	got := lowerGenerate(t, "using p = int*[5];\n")
+	if want := "typedef int * p [ 5 ] ;"; !strings.Contains(got, want) {
+		t.Errorf("got %q, want substring %q", got, want)
+	}
+}
+
 func TestLowerBracedInitGainsAssign(t *testing.T) {
 	got := lowerGenerate(t, "int c[]{0, 1};\n")
 	if want := "int c[]= {0, 1};"; !strings.Contains(got, want) {

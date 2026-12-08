@@ -711,6 +711,10 @@ noPointerAbstractDeclarator: (
         parametersAndQualifiers
         | LeftBracket constantExpression? RightBracket attributeSpecifierSeq?
     )*
+    | LeftBracket constantExpression? RightBracket attributeSpecifierSeq? (
+        parametersAndQualifiers
+        | LeftBracket constantExpression? RightBracket attributeSpecifierSeq?
+    )*
 ;
 
 parameterDeclarationClause: parameterDeclarationList (Comma? Ellipsis)?;
