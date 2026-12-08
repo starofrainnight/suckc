@@ -305,3 +305,32 @@ as a type there.
 This document must stay in sync with the compiler. Whenever code changes
 affect the language syntax — adding, removing, or modifying a rule —
 this document must be updated in the same change. See `AGENTS.md`.
+
+## 8. Type aliases: `using`, not `typedef`
+
+Outside a C-scope region, SuckC declares a type alias with the `using`
+form, not `typedef`:
+
+```c
+// SuckC:
+using handle = int;
+using fn = void (*)(int a);
+
+// SuckC (invalid):
+// typedef int handle;
+// typedef void (*fn)(int a);
+```
+
+The compiler rejects any `typedef` in SuckC code with a diagnostic that
+points at the line and suggests the `using` rewrite. The reason is
+readability: `using name = type;` keeps the new name on the left and the
+type on the right, which stays legible for function-pointer and nested
+types where the C `typedef` declarator mirror is famously hard to read.
+The two spellings declare the same thing, so nothing is lost.
+
+The emitted `.c` always spells the alias as a `typedef` (C89 has no
+`using`), placed where C declares it — e.g. `using fn = void (*)(int a);`
+becomes `typedef void (*fn)(int a);` in the output.
+
+Inside a C-scope region, `typedef` is ordinary C and is passed through
+verbatim (§7); it is not subject to this rule.

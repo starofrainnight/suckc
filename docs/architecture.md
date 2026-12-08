@@ -14,6 +14,18 @@ walk an ANTLR4 parse tree of the input, deduce just enough type
 information to expand `auto`, and re-emit the original token text with a
 small number of substitutions.
 
+**What the input language is, and what "compatible" means.** SuckC accepts
+only the *SuckC subset* — the carefully chosen C/C++ features the language
+keeps, whether or not they are C99 (`docs/syntax.md`), plus a thin layer of
+syntax sugar (e.g. `auto`, `using`) that the transpiler lowers back to plain
+C. It does **not** accept arbitrary C or C++. Existing C/C++ enters a module
+in exactly one place: a **C-scope region** (`#pragma c_scope_begin` /
+`c_scope_end`), whose body is parsed by the C sub-grammar and passed through
+verbatim — that, and only that, is where lossless C/C++ support lives.
+"Compatible" is a property of the *output*: the emitted `.c`/`.h` are plain C
+that any C compiler accepts. So the two spellings a contributor must not
+confuse are *input* (SuckC subset only) and *output* (plain C, drop-in).
+
 Its reason to exist is **source-level mixed compilation**: the generated `.c` /
 `.h` sit in the same build as hand-written and third-party C and C++ code. A
 SuckC module can wrap a vendor library and be called back by it, because the
@@ -39,11 +51,14 @@ object built from the `.c`. See §5.4 for the header extractor.
 
 The roadmap is staged (README.md, "Roadmap"):
 
-- **Phase 1 (current)** — full C/C++ grammar; output is *verbatim token
-  round-trip* with only `auto` expansion, region-marker erasure, and
-  `extern "C"` erasure. The emitted `.c` may still contain C++ constructs.
-  `.h` emission is implemented but shallow (typedefs, struct/union
-  definitions, function prototypes, extern variables — §5.4).
+- **Phase 1 (current)** — the frontend grammar is a full C/C++ grammar (it
+  must also parse C-scope region bodies), but the *accepted input language* is
+  the SuckC subset enforced by `internal/sema`. Output is token round-trip
+  plus substitutions: `auto` expansion, region-marker and `extern "C"`
+  erasure, and the C++→C lowering pass (`using`→`typedef`, braced-init `=`,
+  `//`→`/* */` — §5.6), so the emitted `.c`/`.h` is plain C. `.h` emission
+  covers typedefs, struct/union definitions, function prototypes, and extern
+  variables (§5.4).
 - **Phase 2** — trim the grammar to the target feature set; emit pure,
   portable C, and emit the matching `.h`, so a SuckC module is a drop-in
   mixed-compilation unit beside vendor code.

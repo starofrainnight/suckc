@@ -7,12 +7,15 @@ It aims to be a universal, cross-compiler, cross-chip C-like language for
 embedded and microcontroller development — one codebase that runs across
 vendors, SDKs, and MCU toolchains.
 
-The output is meant to be **dropped straight into an existing C/C++ project**.
-A SuckC module produces a `.h` and a `.c`, and the two sides are fully
-source-compatible: a SuckC module can wrap, call into, and be called by
-third-party C and C++ libraries in the same build, with mixed compilation
-resolved by the ordinary C compiler. You do not rewrite the vendor code; you
-include it as you already do (see "How It Works" and `docs/syntax.md` §7).
+The generated `.h`/`.c` are plain C, meant to be **dropped straight into an
+existing C/C++ project**. That is what "compatible" means here: the *output*
+compiles as ordinary C, so a SuckC module links into a build alongside
+third-party C and C++ libraries, wrapping, calling, and being called through
+ordinary C linkage. A SuckC source file is *not* a grab-bag of C/C++ — the
+compiler accepts only the SuckC subset below; existing C/C++ code enters a
+module the one supported way, inside a `c_scope_begin`/`c_scope_end` region,
+which is passed through to the output verbatim (see "How It Works" and
+`docs/syntax.md` §7).
 
 ## What is SuckC?
 
@@ -47,11 +50,13 @@ independent of vendor support.
 
 ## Design Goals
 
-- **Full C/C++ compatibility, source-level mix** — SuckC generates a `.h` and a
-  `.c` that sit alongside third-party C/C++ libraries in one build. Existing C
-  and C++ code is pulled in as-is (vendored headers, `#include`, C-scope
-  regions — `docs/syntax.md` §7); SuckC code calls it and is called by it. The
-  transpiler only performs syntax-level and syntax-sugar conversion, so the
+- **Plain-C output, source-level mix** — the generated `.h` and `.c` are
+  ordinary C that sit alongside third-party C/C++ libraries in one build.
+  Existing C and C++ code is pulled in as-is *inside a C-scope region*
+  (vendored headers, `#include` — `docs/syntax.md` §7), where it is passed
+  through verbatim and compiled by the vendor toolchain; outside those
+  regions SuckC accepts only the SuckC subset, never arbitrary C/C++. The
+  transpiler performs syntax-level and syntax-sugar conversion only, so the
   boundary is ordinary C linkage, not a new ABI.
 - **Cross-compiler, cross-chip** — generated `.c` / `.h` files compile with
   every mainstream embedded C compiler (C89 and up).

@@ -57,6 +57,20 @@ func (e *Error) Error() string {
 		e.File, e.Line, e.Col, e.Msg)
 }
 
+// Diagnostic is a language-rule rejection (something SuckC does not accept,
+// as opposed to an auto-deduction failure), in file:line:col form. Its Msg is
+// the full human-readable message.
+type Diagnostic struct {
+	File string
+	Line int
+	Col  int // 1-based
+	Msg  string
+}
+
+func (d *Diagnostic) Error() string {
+	return fmt.Sprintf("%s:%d:%d: %s", d.File, d.Line, d.Col, d.Msg)
+}
+
 // Analyze deduces auto types in the parsed translation unit and returns the
 // substitutions the backend must apply during emission.
 func Analyze(res *frontend.ParseResult, opts Options) (Subs, error) {
@@ -83,6 +97,9 @@ func Analyze(res *frontend.ParseResult, opts Options) (Subs, error) {
 		return nil, err
 	}
 	if err := checkCCalls(res, a); err != nil {
+		return nil, err
+	}
+	if err := rejectTypedefs(res, opts.FileName); err != nil {
 		return nil, err
 	}
 	return a.Subs, nil

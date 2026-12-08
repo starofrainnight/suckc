@@ -28,8 +28,8 @@
 
 // cced C { int a; };
 
-typedef void (*func_type)(int a);
-typedef int kknd;
+using func_type = void (*)(int a);
+using kknd = int;
 using func_type2 = void (*)(int a);
 int a = 0;
 
